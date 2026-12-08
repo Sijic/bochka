@@ -484,7 +484,7 @@ async function ensureSceneReady() {
   if (sceneInitPromise) return sceneInitPromise;
   sceneInitPromise = (async () => {
     try {
-      const { WorkshopScene } = await import('./scene.js?v=2000');
+      const { WorkshopScene } = await import('./scene.js?v=2001');
       if (scene) return scene;
       const canvas = document.getElementById('workshop-canvas');
       scene = new WorkshopScene(canvas, {
@@ -501,7 +501,7 @@ async function ensureSceneReady() {
       scene.onEmptyBarrelHit = (idx) => audio.playEmptyBarrelClang?.(idx);
       scene.onSteamBurst = () => audio.playSteamWarningHiss?.();
       audio.setBarrelLayout(scene.getBarrelWorldPositions(), state.round?.targetIndex || 0);
-      scene.setSilentRadarMode(!audio.enabled, state.round?.targetIndex || 0);
+      scene.setSilentRadarMode(!audio.enabled && state.round?.modeType !== 'viral', state.round?.targetIndex || 0);
       syncSceneRenderPause();
       return scene;
     } catch (err) {
@@ -3163,11 +3163,16 @@ function showWorkshopIntroHint({ targetKind = 'human', durationMs = 4600 } = {})
   }
 
   const isTouch = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 768);
-  subEl.textContent = !audio.enabled
-    ? '🔇 Тихий радар: коснись светящейся бочки и лови вибрацию!'
-    : isTouch
-      ? 'Зажми палец на бочке — лови пульс-радар и звук (работает и в тишине!)'
-      : 'Зажми или наведи на бочку — лови пульс-радар и звук (работает и в тишине!)';
+  if (state.round?.modeType === 'viral') {
+    // Первый раунд — слепой: не рекламируем радар, его здесь нет.
+    subEl.textContent = 'Стучи ломом по бочкам — 3 удара и 30 секунд воздуха. Угадай, где человек!';
+  } else if (!audio.enabled) {
+    subEl.textContent = '🔇 Тихий радар: коснись светящейся бочки и лови вибрацию!';
+  } else if (isTouch) {
+    subEl.textContent = 'Зажми палец на бочке — лови пульс-радар и звук (работает и в тишине!)';
+  } else {
+    subEl.textContent = 'Зажми или наведи на бочку — лови пульс-радар и звук (работает и в тишине!)';
+  }
 
   el.classList.remove('is-fading');
   el.removeAttribute('hidden');
@@ -4778,7 +4783,11 @@ function launchWorkshopGameplay(golden = false) {
     wallQuoteText: t('wallSeaQuote'),
   });
   audio.setFactoryZoneAcoustics?.(zoneId);
-  audio.setBarrelLayout(scene.getBarrelWorldPositions(), state.round.targetIndex, { targetKind });
+  // Первый раунд (viral) — слепой: ни радар, ни прослушка, ни свечение бочки
+  // не выдают, где человек. Угадывай и стучи — в этом игра.
+  const blindFirstRound = state.round.modeType === 'viral';
+  audio.setBarrelLayout(scene.getBarrelWorldPositions(), state.round.targetIndex, { targetKind, blindListen: blindFirstRound });
+  scene.setSilentRadarBlind?.(blindFirstRound);
   scene.setInteractive(true);
   scene.setClockUrgency?.({
     airActive: true,
@@ -5874,6 +5883,8 @@ function handleBarrelHover(index, sx, sy, alreadyStruck) {
 
   const isTarget = !alreadyStruck && index === state.round.targetIndex;
   const acousticHintMode = !alreadyStruck && !isSteamHazard;
+  // Слепой первый раунд (viral): прицел ничего не выдаёт — все бочки одинаковы.
+  const blindRound = state.round?.modeType === 'viral';
   const kind = state.round.targetKind || 'human';
 
   if (reticle && retId) {
@@ -5908,6 +5919,14 @@ function handleBarrelHover(index, sx, sy, alreadyStruck) {
       }
     } else if (!acousticHintMode) {
       retId.textContent = `${labelBase} // ${t('reticleListening')}`;
+    } else if (blindRound) {
+      // Слепой первый раунд: прицел молчит, как и прослушка, — угадывай и стучи.
+      retId.textContent = `${labelBase} // 👂 СЛУШАЮ...`;
+      if (canBuzz) {
+        lastSilentRadarHapticAt = nowH;
+        Haptics.light();
+        vib([20]);
+      }
     } else if (isTarget) {
       if (kind === 'empty') {
         reticle.classList.add('is-radar-empty');
@@ -5944,7 +5963,7 @@ function handleBarrelHover(index, sx, sy, alreadyStruck) {
       }
     }
 
-    const showPulse = Boolean(acousticHintMode && isTarget);
+    const showPulse = Boolean(acousticHintMode && isTarget && !blindRound);
     reticle.classList.toggle('is-knocking', showPulse);
   }
 
@@ -12611,12 +12630,14 @@ function refreshSoundButtonLabel() {
     cornerBtn.textContent = icon;
     cornerBtn.classList.toggle('is-muted', !audio.enabled);
   }
+  // В слепом первом раунде радар молчит: плашку не показываем и свечение не включаем.
+  const blindFirstRound = state.round?.modeType === 'viral';
   const radarPill = document.getElementById('workshop-silent-radar-pill');
   if (radarPill) {
-    if (audio.enabled) radarPill.setAttribute('hidden', '');
+    if (audio.enabled || blindFirstRound) radarPill.setAttribute('hidden', '');
     else radarPill.removeAttribute('hidden');
   }
-  scene?.setSilentRadarMode?.(!audio.enabled, state.round?.targetIndex);
+  scene?.setSilentRadarMode?.(!audio.enabled && !blindFirstRound, state.round?.targetIndex);
   const burgerBtn = document.getElementById('btn-burger-sound');
   if (burgerBtn) {
     burgerBtn.textContent = audio.enabled ? `🔊 ${txt}` : `🔇 ${txt}`;

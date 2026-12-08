@@ -165,6 +165,7 @@ export class WorkshopScene {
     this.gaugeJitterCount = 0;
     this.boilerRipplesSpawned = 0;
     this.silentRadarMode = false;
+    this.silentRadarBlind = false;
     this.silentTargetIndex = 0;
     this._silentPulseTimer = 0.25;
     this._isPortraitLayout = false;
@@ -197,6 +198,12 @@ export class WorkshopScene {
       this.silentTargetIndex = Math.round(targetIndex);
     }
     this._silentPulseTimer = 0.12;
+  }
+
+  // Слепой раунд (первый, viral): тихий радар НЕ подсвечивает живую бочку —
+  // иначе человек находится сразу, без игры. Включается из launchWorkshopGameplay.
+  setSilentRadarBlind(blind) {
+    this.silentRadarBlind = Boolean(blind);
   }
 
   setDuelDirectClick(flag) {
@@ -2231,8 +2238,9 @@ export class WorkshopScene {
       }
     }
 
-    // v20.6: Визуальный радар стука в тихом режиме без звука (кольца волны у живой бочки)
-    if (this.silentRadarMode && this.interactive && !this.diving) {
+    // v20.6: Визуальный радар стука в тихом режиме без звука (кольца волны у живой бочки).
+    // В слепом первом раунде (silentRadarBlind) — молчит: бочка не должна выдавать себя.
+    if (this.silentRadarMode && !this.silentRadarBlind && this.interactive && !this.diving) {
       this._silentPulseTimer -= dt;
       if (this._silentPulseTimer <= 0) {
         this._silentPulseTimer = 1.15;
@@ -2269,7 +2277,7 @@ export class WorkshopScene {
 
     for (let idx = 0; idx < this.barrels.length; idx++) {
       const b = this.barrels[idx];
-      if (this.silentRadarMode && this.interactive && idx === this.silentTargetIndex && !b.struck && b.group.visible && !this.goldenMode) {
+      if (this.silentRadarMode && !this.silentRadarBlind && this.interactive && idx === this.silentTargetIndex && !b.struck && b.group.visible && !this.goldenMode) {
         const pulse = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 4.2));
         b.bodyMat.emissive.setHex(0x854d0e);
         b.bodyMat.emissiveIntensity = 0.16 + pulse * 0.28;

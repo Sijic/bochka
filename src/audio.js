@@ -126,6 +126,9 @@ class WorkshopAudio {
     this.panners = [];
     this.targetIndex = 0;
     this.targetKind = 'human'; // 'human' | 'empty' | 'ticket'
+    // Слепой первый раунд (viral, Ур. 1): прослушка НЕ выдаёт цель — все бочки
+    // звучат одинаково, иначе человека находят сразу, без игры.
+    this.blindListen = false;
     this.duelLootMap = null;
     this.barrelDecoys = [];
     this.activeBarrel = -1;
@@ -385,10 +388,13 @@ class WorkshopAudio {
     this.master.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.04);
   }
 
-  setBarrelLayout(positions, targetIdx = 0, { targetKind = 'human' } = {}) {
+  setBarrelLayout(positions, targetIdx = 0, { targetKind = 'human', blindListen } = {}) {
     this.barrelPositions = positions.slice();
     this.targetIndex = targetIdx;
     this.targetKind = targetKind || 'human';
+    // Флаг передаётся только из launchWorkshopGameplay; повторные вызовы
+    // (resize / ensureSceneReady) без опции НЕ сбрасывают его.
+    if (typeof blindListen === 'boolean') this.blindListen = blindListen;
     this.duelLootMap = null;
     // Перемешиваем 10 обманок для каждого нового раунда так, чтобы каждая бочка звучала по-своему
     const pool = DECOY_SOUND_KEYS.slice();
@@ -402,6 +408,7 @@ class WorkshopAudio {
 
   setDuelBarrelLayout(positions, barrelLoot = {}) {
     this.barrelPositions = Array.isArray(positions) ? positions.slice() : [];
+    this.blindListen = false;
     this.duelLootMap = barrelLoot && typeof barrelLoot === 'object' ? { ...barrelLoot } : {};
     const entries = Object.entries(this.duelLootMap);
     const ticketEntry = entries.find(([, l]) => l?.kind === 'ticket' || l?.kind === 'golden_shard' || l?.kind === 'friend_barrel')
@@ -532,7 +539,10 @@ class WorkshopAudio {
       envGain.gain.setValueAtTime(peakGain, now + Math.max(0.16, dur - 0.18));
       envGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.12);
 
-      const dest = this.panners[this.targetIndex] || this.master;
+      // В слепом первом раунде голос друга слышен, но НЕ указывает на бочку:
+      // иначе по звуку человека находят сразу. Подключаем к мастеру, а не к
+      // позиционному паннеру целевой бочки.
+      const dest = this.blindListen ? this.master : (this.panners[this.targetIndex] || this.master);
 
       src.connect(bp);
       bp.connect(shaper);
@@ -796,20 +806,25 @@ class WorkshopAudio {
       const isGood = this.duelLootMap
         ? ['ticket', 'golden_shard', 'friend_barrel', 'chip', 'life', 'energy'].includes(duelLoot)
         : index === this.targetIndex;
-      const isTarget = this.duelLootMap ? isGood : index === this.targetIndex;
-      Haptics.barrelListenPulse(isGood);
+      // Слепой раунд: цель не выдаём ни звуком, ни вибрацией — все бочки одинаковы.
+      const isTarget = this.duelLootMap ? isGood : (this.blindListen ? false : index === this.targetIndex);
+      Haptics.barrelListenPulse(this.duelLootMap ? isGood : (this.blindListen ? false : isGood));
       if (!this.ctx || !this.enabled) return;
       const dest = this.panners[index] || this.master;
       // v11.6 Прослушка: на целевой бочке с человеком (Ур. 1, Ур. 4, Ур. 5+) с 1-го прослушивания слышно глухое «я тут...»!
+      // В слепом первом раунде подсказки нет — человек не находится с первого касания.
       const useMuffledVoiceClue =
         !this.duelLootMap &&
+        !this.blindListen &&
         isTarget &&
         this.targetKind === 'human' &&
         !this.senderVoiceBuffer &&
         (listenCycle === 1 || listenCycle % 2 === 0 || Math.random() < 0.55);
       const key = useMuffledVoiceClue
         ? (listenCycle % 4 === 0 ? 'target_muffled_2' : 'target_muffled_1')
-        : this.getBarrelSoundKey(index);
+        : (this.blindListen && !this.duelLootMap
+          ? (this.barrelDecoys[index] || DECOY_SOUND_KEYS[Math.abs(index) % DECOY_SOUND_KEYS.length])
+          : this.getBarrelSoundKey(index));
       const gainVol = this.duelLootMap
         ? (isGood ? 1.12 : (duelLoot === 'screamer' ? 1.05 : 0.88))
         : (isTarget ? 1.15 : 0.94);

@@ -3986,6 +3986,10 @@ body[data-ui-stage="1"] #screen-gate .gate-top-meta .mono-tag,
 body[data-ui-stage="2"] #screen-gate .gate-top-meta .mono-tag,
 body[data-ui-stage="1"] #screen-gate .gate-teaser,
 body[data-ui-stage="2"] #screen-gate .gate-teaser,
+/* Стартовая — сразу в игру: призовая плашка (длинный текст про билеты) на первых
+   стадиях не показывается, призы — за кнопкой «Объяснить». */
+body[data-ui-stage="1"] #screen-gate .gate-prize-pill,
+body[data-ui-stage="2"] #screen-gate .gate-prize-pill,
 body[data-ui-stage="1"] #screen-gate .gate-footer,
 body[data-ui-stage="2"] #screen-gate .gate-footer {
   display: none !important;
