@@ -650,6 +650,23 @@ export default {
         return jsonResp(resp);
       }
 
+      if (request.method === 'POST' && url.pathname === '/api/setup-webhook') {
+        if (!env.BOCHKA_DEV_BOT_TOKEN) {
+          return jsonResp({ ok: false, error: 'Bot token not configured' }, 503);
+        }
+        if (!env.BOCHKA_DEV_WEBHOOK_SECRET) {
+          return jsonResp({ ok: false, error: 'Webhook secret not configured' }, 503);
+        }
+        const hookUrl = new URL(request.url).origin + '/webhook';
+        const res = await tgCall(env, 'setWebhook', {
+          url: hookUrl,
+          secret_token: env.BOCHKA_DEV_WEBHOOK_SECRET,
+          allowed_updates: ['message'],
+          drop_pending_updates: false,
+        });
+        return jsonResp({ ok: true, webhook_url: hookUrl, telegram_result: res === true });
+      }
+
       return jsonResp({ ok: false, error: 'Unknown API route' }, 404);
     }
 
