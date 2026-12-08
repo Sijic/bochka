@@ -48,7 +48,7 @@
   }
   </script>
 
-  <link rel="modulepreload" href="./src/main.js?v=2029" />
+  <link rel="modulepreload" href="./src/main.js?v=2030" />
   <link rel="modulepreload" href="./src/backend.js" />
   <link rel="modulepreload" href="./src/env.js" />
   <link rel="modulepreload" href="./vendor/supabase.esm.js" />
@@ -64,11 +64,46 @@
     .gate-actions{display:flex;flex-direction:column;gap:8px;margin-top:6px}
     #screen-gate .btn-primary{width:100%;min-height:48px;padding:12px 16px;border:0;border-radius:8px;background:#eab308;color:#0d0d0d;font-weight:800;font-size:15px;cursor:pointer}
     #screen-gate .btn-gate-mute{width:100%;min-height:44px;padding:10px 14px;border:1px solid rgba(148,163,184,.42);border-radius:8px;background:rgba(30,41,59,.72);color:#e2e8f0;font-weight:700;font-size:13.5px;cursor:pointer}
+    #boot-splash{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px 14px;background:radial-gradient(circle at 50% 25%,#1e1b12 0%,#0d0d0d 72%);pointer-events:none;transition:opacity .35s ease}
+    #boot-splash.is-done{opacity:0}
+    #boot-splash .boot-frame{width:min(92vw,372px);padding:22px 18px;background:rgba(15,15,17,.94);border:1px solid rgba(234,179,8,.42);border-radius:12px;text-align:center}
+    #boot-splash .boot-logo{margin:0 0 8px;font-size:40px;line-height:1;letter-spacing:.08em;color:#f8fafc;font-weight:800}
+    #boot-splash .boot-text{margin:0 0 14px;font-size:14px;line-height:1.4;color:#facc15;font-weight:700}
+    #boot-splash .boot-bar{height:6px;border-radius:3px;background:rgba(234,179,8,.18);overflow:hidden}
+    #boot-splash .boot-bar-fill{height:100%;width:40%;border-radius:3px;background:#eab308;animation:boot-slide 1.2s ease-in-out infinite}
+    @keyframes boot-slide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+    #boot-splash .boot-reload{margin-top:14px;width:100%;min-height:48px;padding:12px 16px;border:0;border-radius:8px;background:#eab308;color:#0d0d0d;font-weight:800;font-size:15px;cursor:pointer;pointer-events:auto}
   </style>
-  <link rel="stylesheet" href="./src/styles.css?v=2028" media="print" onload="this.media='all'" />
-  <noscript><link rel="stylesheet" href="./src/styles.css?v=2028" /></noscript>
+  <link rel="stylesheet" href="./src/styles.css?v=2030" media="print" onload="this.media='all'" />
+  <noscript><link rel="stylesheet" href="./src/styles.css?v=2030" /></noscript>
 </head>
 <body data-ui-stage="1" data-blitz-unlocked="0">
+  <!-- Экран загрузки (boot splash): чистый inline HTML+CSS без внешних файлов, виден
+       мгновенно при открытии страницы. Скрывается из main.js (hideBootSplash), когда
+       стартовый экран gate реально готов. Если за 15 секунд main.js не загрузился —
+       inline-скрипт ниже честно меняет текст и показывает кнопку «Обновить страницу». -->
+  <div id="boot-splash" role="status" aria-live="polite">
+    <div class="boot-frame">
+      <p class="boot-logo">БОЧКА</p>
+      <p class="boot-text" id="boot-splash-text">Загружаем игру…</p>
+      <div class="boot-bar" aria-hidden="true"><div class="boot-bar-fill"></div></div>
+      <button type="button" class="boot-reload" id="boot-splash-reload" hidden>Обновить страницу</button>
+    </div>
+  </div>
+  <script>
+    (function(){
+      var reloadBtn = document.getElementById('boot-splash-reload');
+      if (reloadBtn) reloadBtn.addEventListener('click', function(){ window.location.reload(); });
+      window.setTimeout(function(){
+        var splash = document.getElementById('boot-splash');
+        if (!splash || splash.classList.contains('is-done')) return;
+        var txt = document.getElementById('boot-splash-text');
+        if (txt) txt.textContent = 'Медленный интернет. Игра всё ещё грузится — подождите ещё немного.';
+        if (reloadBtn) reloadBtn.removeAttribute('hidden');
+      }, 15000);
+    })();
+  </script>
+
   <!-- 3D Three.js Industrial Workshop Canvas -->
   <canvas id="workshop-canvas" aria-label="Цех Корпус Б"></canvas>
 
@@ -1139,6 +1174,13 @@
 
       <div class="video-aspect" id="trailer-video-wrap">
         <div id="yt-fallback-slot" class="yt-fallback-slot"></div>
+        <!-- Честное состояние загрузки VK-плеера: показывается из main.js
+             (syncTrailerLoadingOverlay), пока плеер не дал готовность. -->
+        <div id="trailer-loading-overlay" class="trailer-loading-overlay" hidden>
+          <div class="trailer-loading-spinner" aria-hidden="true"></div>
+          <p class="trailer-loading-text" id="trailer-loading-text">Загружаем трейлер…</p>
+          <button type="button" class="btn-primary trailer-loading-retry" id="btn-trailer-retry" hidden>Ещё раз</button>
+        </div>
       </div>
 
       <div class="trailer-custom-bar" id="trailer-custom-bar">
@@ -1761,6 +1803,6 @@
   <!-- Toast уведомления -->
   <div class="toast" id="toast" hidden></div>
 
-  <script type="module" src="./src/main.js?v=2029"></script>
+  <script type="module" src="./src/main.js?v=2030"></script>
 </body>
 </html>

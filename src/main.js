@@ -395,6 +395,8 @@ const state = {
     unlocked40: false,
     muted: false,
     vkReady: false,
+    mountStartedAt: 0,
+    loadStalled: false,
     vkState: '',
     vkTime: 0,
     vkDuration: 91.8,
@@ -2481,6 +2483,18 @@ function openTemuUnlockModal(targetScore = 72.0) {
   Haptics.success();
 }
 
+// Boot splash (inline в index.html): виден мгновенно при открытии страницы.
+// Скрываем только здесь — когда gate реально готов и кликабелен (блок
+// «МГНОВЕННЫЙ СТАРТ» в bootstrap). Если main.js не загрузился за 15 секунд,
+// inline-скрипт сплэша сам покажет текст про медленный интернет и кнопку
+// «Обновить страницу».
+function hideBootSplash() {
+  const splash = document.getElementById('boot-splash');
+  if (!splash) return;
+  splash.classList.add('is-done');
+  window.setTimeout(() => splash.remove(), 400);
+}
+
 async function bootstrap() {
   if (isAdminModeRequested()) {
     window.location.replace('./admin/');
@@ -2544,6 +2558,8 @@ async function bootstrap() {
       window.setTimeout(() => openLegalModal('rules').catch(() => {}), 0);
     }
   }
+
+  hideBootSplash();
 
   const canvas = document.getElementById('workshop-canvas');
   const screamerCanvasEl = document.getElementById('screamer-canvas');
@@ -9646,12 +9662,44 @@ function destroyVkTrailerPlayerAndIframe() {
   try { window.focus?.(); } catch { /* ignore */ }
 }
 
+// Честное состояние загрузки VK-плеера: пока state.trailer.vkReady=false,
+// поверх чёрного iframe показываем «Загружаем трейлер…» со спиннером; если за
+// 12 секунд готовности нет — текст про медленный интернет и кнопку «Ещё раз»
+// (перемонтирует тот же VK-плеер через mountVkTrailerPlayer). Запасных плееров
+// нет и не добавляем — только тот же VK, только честные состояния и повтор.
+function syncTrailerLoadingOverlay() {
+  const overlay = document.getElementById('trailer-loading-overlay');
+  if (!overlay) return;
+  if (!state.trailer.modalOpen || state.trailer.vkReady) {
+    overlay.classList.remove('is-stalled');
+    overlay.setAttribute('hidden', '');
+    return;
+  }
+  overlay.removeAttribute('hidden');
+  const stalled = Boolean(state.trailer.loadStalled);
+  overlay.classList.toggle('is-stalled', stalled);
+  const txt = document.getElementById('trailer-loading-text');
+  if (txt) {
+    txt.textContent = stalled
+      ? 'Трейлер грузится дольше обычного. Проверьте интернет и нажмите «Ещё раз»'
+      : 'Загружаем трейлер…';
+  }
+  const retryBtn = document.getElementById('btn-trailer-retry');
+  if (retryBtn) {
+    if (stalled) retryBtn.removeAttribute('hidden');
+    else retryBtn.setAttribute('hidden', '');
+  }
+}
+
 function mountVkTrailerPlayer() {
   if (!state.trailer.modalOpen) return;
   const slot = document.getElementById('yt-fallback-slot');
   const customBar = document.getElementById('trailer-custom-bar');
 
   state.trailer.vkReady = false;
+  state.trailer.mountStartedAt = performance.now();
+  state.trailer.loadStalled = false;
+  syncTrailerLoadingOverlay();
   state.trailer.vkState = '';
   state.trailer.vkTime = 0;
   state.trailer.vkDuration = 0;
@@ -9820,6 +9868,16 @@ function mountVkTrailerPlayer() {
       bindVkPlayer?.();
       sendInitHandshake?.();
     }
+
+    if (
+      !state.trailer.vkReady &&
+      !state.trailer.loadStalled &&
+      state.trailer.mountStartedAt &&
+      now - state.trailer.mountStartedAt >= 12000
+    ) {
+      state.trailer.loadStalled = true;
+    }
+    syncTrailerLoadingOverlay();
 
     if (
       state.vkPlayer &&
@@ -10194,6 +10252,7 @@ function closeTrailerModal({ goToPack = false, goToTilChallenge = false, force =
   state.trailer.introLocked = false;
   document.getElementById('btn-trailer-to-pack')?.setAttribute('hidden', '');
   state.trailer.modalOpen = false;
+  syncTrailerLoadingOverlay();
   if (!goTil && !goPackOnly) syncSceneRenderPause();
   state.trailer.externalRescueDepartedAt = 0;
   clearTrailerTimers();
@@ -12306,6 +12365,9 @@ function bindUIEvents() {
   document.getElementById('btn-close-trailer')?.addEventListener('click', () => {
     if (state.trailer.introLocked) return;
     closeTrailerModal();
+  });
+  document.getElementById('btn-trailer-retry')?.addEventListener('click', () => {
+    if (state.trailer.modalOpen) mountVkTrailerPlayer();
   });
   document.getElementById('btn-trailer-to-pack')?.addEventListener('click', () => {
     if (state.trailer.introLocked && !state.trailer.fullWatchRewarded) return;

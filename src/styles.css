@@ -4907,6 +4907,55 @@ body[data-blitz-unlocked="0"] .blitz-rule-note {
   display: none !important;
 }
 
+/* Честное состояние загрузки VK-плеера поверх чёрного iframe: спиннер и текст,
+   пока плеер не готов; в режиме is-stalled — кнопка «Ещё раз» (перемонтирование
+   того же VK-плеера). Кликабельность только в stalled-режиме. */
+#modal-trailer .trailer-loading-overlay {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  background: #000;
+  text-align: center;
+  pointer-events: none;
+}
+
+#modal-trailer .trailer-loading-overlay.is-stalled {
+  pointer-events: auto;
+}
+
+#modal-trailer .trailer-loading-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid rgba(234, 179, 8, 0.25);
+  border-top-color: #eab308;
+  animation: trailer-spin 0.9s linear infinite;
+}
+
+@keyframes trailer-spin {
+  to { transform: rotate(360deg); }
+}
+
+#modal-trailer .trailer-loading-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+#modal-trailer .trailer-loading-retry {
+  width: auto;
+  min-height: 40px;
+  padding: 9px 22px;
+}
+
 #modal-trailer .trailer-custom-bar {
   margin-bottom: 8px !important;
   padding: 5px 7px !important;
