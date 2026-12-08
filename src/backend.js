@@ -168,16 +168,18 @@ function resolveShareBaseUrl() {
  * - сохраняет запись через `create_barrel_pack_rpc`,
  * - внутри ТГ отдаёт `https://t.me/bochka_film_bot/play?startapp=<short_id>`, а для веба — `https://bochka.quest/?b=<short_id>`.
  */
-export function buildBroadcastPrefix(role = 'prod', tgUser = null) {
+export function buildBroadcastPrefix(role = 'prod', tgUser = null, customSlug = '') {
   const map = {
     а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y',
     к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f',
     х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
   };
-  const raw = String(tgUser?.username || tgUser?.name || getViewerUid(tgUser) || 'team')
-    .trim()
-    .replace(/^@+/, '')
-    .toLowerCase();
+  const raw =
+    String(customSlug || '').trim() ||
+    String(tgUser?.username || tgUser?.name || getViewerUid(tgUser) || 'team')
+      .trim()
+      .replace(/^@+/, '')
+      .toLowerCase();
   const slug = raw
     .split('')
     .map((ch) => (map[ch] !== undefined ? map[ch] : ch))

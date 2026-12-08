@@ -236,7 +236,7 @@ function renderTrafficSourcesSummary(totalPlayers = 0) {
       const src = String(u.traffic_source || 'organic').toLowerCase();
       counts[src] = (counts[src] || 0) + 1;
       if (src.includes('friend')) friendsSeed += 1;
-      else if (src.includes('til') || src.includes('blogger')) bloggersTil += 1;
+      else if (src.includes('til') || src.includes('blogger') || src.startsWith('bl_') || src.startsWith('team_blog')) bloggersTil += 1;
       else if (src.includes('insta') || src.includes('whatsapp')) socialAds += 1;
       else referralsViral += 1;
     });

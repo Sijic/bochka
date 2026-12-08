@@ -65,6 +65,7 @@ export function initTelegram() {
       openTilKnock: false,
       trafficSource: '',
       teamSeedRole: '',
+      teamSeedSlug: '',
       broadcastLinkType: '',
     };
     const clean = String(raw || '').trim();
@@ -75,12 +76,27 @@ export function initTelegram() {
     } else if (low === 'til_knock' || low === 'ocean_til' || low === 'knock_til' || low === 'knock') {
       res.openTilKnock = true;
       res.trafficSource = 'til_knock';
-    } else if (low === 'team_prod' || low === 'seed_admin' || low === 'admin_seed' || /^(?:seed_prod|src_prod)\d*$/.test(low)) {
+    } else if (
+      low === 'team_prod' ||
+      low.startsWith('team_prod_') ||
+      low === 'seed_admin' ||
+      low === 'admin_seed' ||
+      /^(?:seed_prod|src_prod)\d*(?:_[a-z0-9_]+)?$/.test(low)
+    ) {
       res.teamSeedRole = 'prod';
-      res.trafficSource = 'team_prod';
-    } else if (low === 'team_blog' || low === 'seed_blog') {
+      const mProd = low.match(/^(?:team_prod|seed_prod\d*|src_prod\d*)_([a-z0-9_]+)$/);
+      res.teamSeedSlug = mProd ? mProd[1].replace(/^_+|_+$/g, '').slice(0, 20) : '';
+      res.trafficSource = res.teamSeedSlug ? `team_prod_${res.teamSeedSlug}` : 'team_prod';
+    } else if (
+      low === 'team_blog' ||
+      low.startsWith('team_blog_') ||
+      low === 'seed_blog' ||
+      low.startsWith('seed_blog_')
+    ) {
       res.teamSeedRole = 'blog';
-      res.trafficSource = 'team_blog';
+      const mBlog = low.match(/^(?:team_blog|seed_blog)_([a-z0-9_]+)$/);
+      res.teamSeedSlug = mBlog ? mBlog[1].replace(/^_+|_+$/g, '').slice(0, 20) : '';
+      res.trafficSource = res.teamSeedSlug ? `team_blog_${res.teamSeedSlug}` : 'team_blog';
     } else if (low.startsWith('pr_') && clean.length > 3) {
       res.barrelParam = clean.slice(3);
       res.autoOpenPack = true;
@@ -158,6 +174,7 @@ export function initTelegram() {
       openTilKnock: Boolean(urlExtras.tilKnock || parsed.openTilKnock),
       trafficSource,
       teamSeedRole: urlExtras.teamSeedRole || parsed.teamSeedRole || '',
+      teamSeedSlug: urlExtras.teamSeedSlug || parsed.teamSeedSlug || '',
       broadcastLinkType: parsed.broadcastLinkType || '',
     };
   }
@@ -226,6 +243,7 @@ export function initTelegram() {
     openTilKnock: Boolean(urlExtras.tilKnock || parsed.openTilKnock),
     trafficSource,
     teamSeedRole: urlExtras.teamSeedRole || parsed.teamSeedRole || '',
+    teamSeedSlug: urlExtras.teamSeedSlug || parsed.teamSeedSlug || '',
     broadcastLinkType: parsed.broadcastLinkType || '',
   };
 }
@@ -233,7 +251,18 @@ export function initTelegram() {
 function extractUrlExtraParams() {
   try {
     const sp = new URLSearchParams(window.location.search);
-    const seedQ = (sp.get('team') || sp.get('seed') || '').trim().toLowerCase();
+    const seedQ = (sp.get('team') || sp.get('seed') || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    let teamSeedRole = '';
+    let teamSeedSlug = '';
+    if (seedQ === 'prod' || seedQ.startsWith('prod_') || sp.get('seed_admin') === '1') {
+      teamSeedRole = 'prod';
+      const m = seedQ.match(/^prod_([a-z0-9_]+)$/);
+      teamSeedSlug = m ? m[1].replace(/^_+|_+$/g, '').slice(0, 20) : '';
+    } else if (seedQ === 'blog' || seedQ.startsWith('blog_')) {
+      teamSeedRole = 'blog';
+      const m = seedQ.match(/^blog_([a-z0-9_]+)$/);
+      teamSeedSlug = m ? m[1].replace(/^_+|_+$/g, '').slice(0, 20) : '';
+    }
     return {
       duel: (sp.get('duel') || '').trim(),
       watch: (sp.get('watch') || '').trim(),
@@ -242,10 +271,11 @@ function extractUrlExtraParams() {
       src: (sp.get('src') || '').trim(),
       utm: (sp.get('utm') || sp.get('utm_source') || sp.get('utm_campaign') || '').trim(),
       giftfork: sp.get('giftfork') === '1',
-      teamSeedRole: seedQ === 'prod' || sp.get('seed_admin') === '1' ? 'prod' : seedQ === 'blog' ? 'blog' : '',
+      teamSeedRole,
+      teamSeedSlug,
     };
   } catch {
-    return { duel: '', watch: '', trailer: false, ref: '', src: '', utm: '', giftfork: false, teamSeedRole: '' };
+    return { duel: '', watch: '', trailer: false, ref: '', src: '', utm: '', giftfork: false, teamSeedRole: '', teamSeedSlug: '' };
   }
 }
 

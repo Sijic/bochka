@@ -839,7 +839,25 @@ function parseSeedSourceMeta(rawSrc = '') {
   return { isSeed: false, kind: '', num: '', slugName: '', label: '', tag: clean };
 }
 
-// v14.3: Две чистые командные ветки посева (team_prod -> pr_<id>, team_blog / bi_<id> -> bl_<id>)
+// v14.3: Две чистые командные ветки посева (team_prod_<ник> -> pr_<ник>, team_blog_<ник> / bi_<id> -> bl_<ник>)
+const TEAM_SEED_SLUG_STORAGE_KEY = 'bochka_team_seed_slug';
+function sanitizeTeamSeedSlug(raw = '') {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 20);
+}
+function getTeamSeedSlug() {
+  const live = sanitizeTeamSeedSlug(state.tg?.teamSeedSlug || '');
+  if (live) return live;
+  try {
+    return sanitizeTeamSeedSlug(localStorage.getItem(TEAM_SEED_SLUG_STORAGE_KEY) || '');
+  } catch {
+    return '';
+  }
+}
 function getTeamSeedRole() {
   if (state.tg?.teamSeedRole === 'prod' || state.tg?.teamSeedRole === 'blog') {
     return state.tg.teamSeedRole;
@@ -872,7 +890,7 @@ function refreshInitialSeedGateUI() {
   const role = getTeamSeedRole();
   refreshBranchBattleUI().catch(() => {});
   if (role === 'prod' && !state.incomingParam) {
-    const pref = buildBroadcastPrefix('prod', state.tg?.user);
+    const pref = buildBroadcastPrefix('prod', state.tg?.user, getTeamSeedSlug());
     if (banner) {
       banner.textContent = `🎬 КОМАНДА ПРОДЮСЕРОВ (${pref}) — Запакуй СЕБЯ в бочку 1 раз и получи ОДНУ общую ссылку для знакомых и подписчиков! Розыгрыши на команду не действуют.`;
       banner.removeAttribute('hidden');
@@ -887,7 +905,7 @@ function refreshInitialSeedGateUI() {
     return;
   }
   if (role === 'blog') {
-    const pref = buildBroadcastPrefix('blog', state.tg?.user);
+    const pref = buildBroadcastPrefix('blog', state.tg?.user, getTeamSeedSlug());
     if (banner) {
       banner.textContent = `🔥 ВХОД ДЛЯ БЛОГЕРА (${pref}) — Пройди Раунд 1, в Раунде 2 найди пустую бочку и запакуй туда СЕБЯ → получишь ОДНУ общую ссылку (bl_...) для Stories и канала! Твоя аудитория участвует в розыгрыше 1+1 на 100%.`;
       banner.removeAttribute('hidden');
@@ -970,7 +988,7 @@ function getActiveBranchPrefix() {
   if (/^(pr|bl)_/.test(lastBroadcast)) return lastBroadcast;
   const role = getTeamSeedRole();
   if (role === 'prod' || role === 'blog') {
-    return buildBroadcastPrefix(role, state.tg?.user).toLowerCase();
+    return buildBroadcastPrefix(role, state.tg?.user, getTeamSeedSlug()).toLowerCase();
   }
   return '';
 }
@@ -2768,6 +2786,14 @@ async function bootstrap() {
   // v19.0: Трейлер работает через VK Видео (РФ без VPN) — YouTube API на старте НЕ прогреваем!
   // v14.3: Регистрируем роль команды (team_prod/team_blog) ИЛИ атомарно нумеруем входящего по pr_/bl_!
   const earlyRole = state.tg?.teamSeedRole || '';
+  const earlySeedSlug = sanitizeTeamSeedSlug(state.tg?.teamSeedSlug || '');
+  if (earlySeedSlug) {
+    try {
+      localStorage.setItem(TEAM_SEED_SLUG_STORAGE_KEY, earlySeedSlug);
+    } catch {
+      /* ignore */
+    }
+  }
   const earlyTeamPromise = earlyRole
     ? ((state.profile.isSeedAdmin = true),
       (state.profile.isBloggerSeed = earlyRole === 'blog'),
@@ -8146,7 +8172,7 @@ async function handleSealBarrelClick({
       ? `Выбрался из стальной бочки за ${tplCopy.bestSec || 12} сек и закрыл тебя в ответ — попробуешь быстрее?`
       : tplCopy.phrase;
     const randomSound = pickRandomPackScreamer();
-    const broadcastPrefix = isBroadcastPack ? buildBroadcastPrefix(teamRole, state.tg?.user) : '';
+    const broadcastPrefix = isBroadcastPack ? buildBroadcastPrefix(teamRole, state.tg?.user, getTeamSeedSlug()) : '';
     const preId = randomShortId(7);
     const linkType = isBroadcastPack ? (teamRole === 'blog' ? 'bl' : 'pr') : 'pack';
     const preShareUrl = buildTelegramStartAppUrl(`${linkType}_${preId}`);
