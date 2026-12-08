@@ -11178,6 +11178,9 @@ function bindUIEvents() {
     closeBurgerDrawer();
     openRulesModal();
   });
+  document.getElementById('btn-burger-update')?.addEventListener('click', () => {
+    manualGameUpdate();
+  });
   document.getElementById('btn-gate-explain')?.addEventListener('click', () => {
     openRulesModal();
   });
@@ -12745,4 +12748,60 @@ function showToast(text, { className = '', durationMs = null } = {}) {
   }, ttl);
 }
 
-bootstrap();
+/* ============================================================================
+   СБРОС КЭША ПО ВЕРСИИ ИГРЫ (GAME_VERSION)
+   У игроков в Telegram WebView может неделями жить старая сборка: WebView
+   кэширует JS, не глядя на ?v=. Поэтому при старте сверяем GAME_VERSION с
+   localStorage: не совпала — ОДИН раз уходим на жёсткую перезагрузку за
+   свежими файлами (location.replace с ?v=<GAME_VERSION> в URL; остальные
+   параметры ссылки — trailer/ref/pass/duel — сохраняем). Новую версию пишем
+   в localStorage ДО перезагрузки, поэтому цикла перезагрузок нет. Прогресс
+   игрока НЕ трогаем: никаких localStorage.clear() и удаления профиля.
+   ============================================================================ */
+const GAME_VERSION = '2030';
+const GAME_VERSION_KEY = 'bochka_game_version';
+
+function hardReloadForFreshGame() {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', GAME_VERSION);
+    window.location.replace(url.toString());
+  } catch {
+    window.location.reload();
+  }
+}
+
+// true — версия актуальна (или учёта ещё не было), можно стартовать.
+// false — ушли на жёсткую перезагрузку, стартовать нельзя.
+function ensureFreshGameVersion() {
+  let stored = null;
+  try {
+    stored = window.localStorage.getItem(GAME_VERSION_KEY);
+    if (stored === GAME_VERSION) return true;
+    window.localStorage.setItem(GAME_VERSION_KEY, GAME_VERSION);
+  } catch {
+    return true; // localStorage недоступен — не рискуем циклом перезагрузок
+  }
+  if (!stored) return true; // первый визит: файлы на руках и так свежие
+  hardReloadForFreshGame();
+  return false;
+}
+
+// Ручное «Обновить игру» из бургер-меню: тот же жёсткий reload за свежими
+// файлами + сброс Cache Storage, если он есть. Прогресс игрока не трогаем.
+async function manualGameUpdate() {
+  try {
+    window.localStorage.setItem(GAME_VERSION_KEY, GAME_VERSION);
+  } catch { /* ignore */ }
+  try {
+    if (window.caches?.keys) {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((k) => window.caches.delete(k)));
+    }
+  } catch { /* ignore */ }
+  hardReloadForFreshGame();
+}
+
+if (ensureFreshGameVersion()) {
+  bootstrap();
+}
