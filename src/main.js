@@ -173,6 +173,9 @@ const TRAILER_INTRO_LOCK_SEC = 10.0;
 const TRAILER_BASE_REWARD_SEC = 40.0;
 const TRAILER_MID_REWARD_SEC = 60.0;
 const TRAILER_UNLOCK_SEC = 10.0;
+// Реальная длительность НАШЕГО трейлера в VK (сек). Всё, что плеер сообщает сверх
+// неё более чем на 30%, — это уже чужой ролик автоплея VK, а не наш трейлер.
+const TRAILER_VIDEO_DURATION_SEC = 91.8;
 const HINT_STORAGE_KEYS = {
   airDepleted: 'bochka_hint_air_v21',
   firstTicket: 'bochka_hint_ticket_v21',
@@ -388,6 +391,7 @@ const state = {
     fullWatchInFlight: false,
     antiSeekRejectedCount: 0,
     lastAntiSeekToastAt: 0,
+    foreignVideoDetected: false,
     unlocked40: false,
     muted: false,
     vkReady: false,
@@ -3036,10 +3040,16 @@ async function bootstrap() {
           state.round.running = false;
           showScreen('pack');
         } else if (target === 'premiere') {
-          if ((state.profile.lives || 0) <= 0) {
-            state.profile = patchTestBogProfile({ lives: 5 });
-            updatePremiereBarsUI();
-          }
+          // Песочница: гонка закрыта гейтом (1500 ⭐ и 1 друг ИЛИ шкала 100),
+          // поэтому без подготовки кнопка уводила на экран упаковки
+          // «Отомсти и закатай друга» вместо гонки. В ТЕСТ-БОГЕ сразу
+          // выдаём условия допуска — кнопка обязана открывать именно гонку.
+          state.profile = patchTestBogProfile({
+            lives: Math.max(5, Number(state.profile.lives || 0)),
+            premierePoints: Math.max(1500, Number(state.profile.premierePoints || 0)),
+            friendsBrought: Math.max(1, Number(state.profile.friendsBrought || 0)),
+          });
+          updatePremiereBarsUI();
           await startPremiereRaceRound();
         } else if (target === 'ocean') {
           await triggerOceanEasterEggScene();
@@ -4797,12 +4807,23 @@ function reloadPremiereBarrelsWave() {
   updateAirHUD(state.round.airLeft);
 }
 
+// Кислород НЕ тает, пока игрок читает/выбирает, а не играет: открыта любая
+// модалка (правила, Зал славы, меню-подсказки, трейлер и т.д.), выдвижное
+// меню-бургер или висит подсказка онбординга в начале раунда.
+function isAirDrainBlockedByOverlay() {
+  const drawer = document.getElementById('burger-drawer');
+  if (drawer && !drawer.hasAttribute('hidden')) return true;
+  const introHint = document.getElementById('workshop-intro-hint');
+  if (introHint && !introHint.hasAttribute('hidden')) return true;
+  return Boolean(document.querySelector('.modal-backdrop:not([hidden])'));
+}
+
 function startAirCountdownLoop() {
   stopAirTimer();
   audio.schedulePostRoundPreload?.();
   let lastTs = performance.now();
   state.airInterval = window.setInterval(() => {
-    if (!state.round.running || state.round.pausedForModal) {
+    if (!state.round.running || state.round.pausedForModal || isAirDrainBlockedByOverlay()) {
       lastTs = performance.now();
       return;
     }
@@ -4855,7 +4876,9 @@ function handleAirDepleted() {
       highlightAir: true,
       onClose: () => {
         if (state.activeScreen !== 'workshop') return;
-        r.airLeft = 25.0;
+        // Воздух сгорел, пока игрок читал подсказку, — возвращаем честно
+        // полный запас раунда, а не урезанные 25 из 30.
+        r.airLeft = AIR_DURATION_SEC;
         r.lastUrgentSec = 9;
         r.running = true;
         r.pausedForModal = false;
@@ -9215,9 +9238,26 @@ function clearTrailerTimers() {
   }
 }
 
+// Инвариант «1 жизнь = 3 удара»: если награда вернула жизни, а в текущем
+// раунде удары на нуле, удары обязаны вернуться сразу (3) и HUD обязан это
+// показать в тот же момент, а не после перехода на другой экран.
+function syncStrikesAfterLivesGrant(prevLives = 0) {
+  const livesNow = Number(state.profile?.lives || 0);
+  if (livesNow <= 0) return;
+  const r = state.round;
+  if (!r || r.modeType === 'premiere' || r.awaitingTrailerRescue) return;
+  if (Number(r.attemptsLeft || 0) <= 0 && Number(prevLives || 0) < livesNow) {
+    r.attemptsLeft = 3;
+  }
+  renderAttemptSquares(r.attemptsLeft, r.isBlitz ? 5 : 3);
+  refreshHudLevelLabel();
+  updatePremiereBarsUI();
+}
+
 async function grantTrailer30sBaseReward() {
   if (state.trailer.base30sRewarded || state.trailer.base30sInFlight || state.trailer.fullWatchRewarded) return;
   state.trailer.base30sInFlight = true;
+  const prevLivesForStrikes = Number(state.profile?.lives || 0);
   try {
     const res = await awardTicketShardServer(state.tg?.user, 'trailer_30s').catch(() => null);
     recordFunnelEvent('trailer_completions', state.tg?.user).catch(() => {});
@@ -9249,6 +9289,7 @@ async function grantTrailer30sBaseReward() {
     updatePremiereBarsUI();
     syncSuperPrizeRatingBarUI();
     syncSecretCode1997HintUI();
+    syncStrikesAfterLivesGrant(prevLivesForStrikes);
 
     syncTrailerIntroLockUI(Math.max(TRAILER_BASE_REWARD_SEC, Number(state.trailer.honestWatchedSec || 0)));
     audio.playRewardChime?.();
@@ -9290,6 +9331,7 @@ async function grantTrailer60sMidReward() {
 async function grantTrailerFullWatchReward() {
   if (state.trailer.fullWatchRewarded || state.trailer.fullWatchInFlight) return;
   state.trailer.fullWatchInFlight = true;
+  const prevLivesForStrikes = Number(state.profile?.lives || 0);
   try {
     const res = await awardTicketShardServer(state.tg?.user, 'trailer_full').catch(() => null);
     recordFunnelEvent('trailer_watched_full', state.tg?.user).catch(() => {});
@@ -9327,6 +9369,7 @@ async function grantTrailerFullWatchReward() {
     updatePremiereBarsUI();
     syncSuperPrizeRatingBarUI();
     syncSecretCode1997HintUI();
+    syncStrikesAfterLivesGrant(prevLivesForStrikes);
 
     audio.playRewardChime?.();
     Haptics.success();
@@ -9336,11 +9379,57 @@ async function grantTrailerFullWatchReward() {
   }
 }
 
+function isForeignTrailerDuration(d) {
+  const dur = Number(d || 0);
+  return Number.isFinite(dur) && dur > TRAILER_VIDEO_DURATION_SEC * 1.3;
+}
+
+// VK после конца нашего ролика сам включает автоплей чужого видео и начинает
+// слать его длительность/время. Такое событие НЕЛЬЗЯ засчитывать: фиксируем
+// «досмотрено до конца» по длительности именно нашего трейлера (91.8с),
+// останавливаем плеер, чтобы чужое шоу не играло в модалке, и игнорируем
+// все последующие события чужого ролика.
+function handleForeignTrailerVideo() {
+  if (state.trailer.foreignVideoDetected) return { accepted: false, reason: 'foreign_video' };
+  const nearEnd =
+    Number(state.trailer.prevVkTime || 0) >= TRAILER_VIDEO_DURATION_SEC - 7 ||
+    Number(state.trailer.honestWatchedSec || 0) >= TRAILER_MID_REWARD_SEC;
+  // Сначала финализируем НАШ ролик (флаг ещё не стоит, иначе обработчик
+  // прогресса сам себя заблокирует), и только потом помечаем чужое видео.
+  if (nearEnd && !state.trailer.fullWatchRewarded) {
+    // Позиция плеера у конца, а «честные» секунды могли отстать из-за
+    // троттлинга таймеров в фоне: видимое настенное время модалки — такой же
+    // честный сигнал досмотра, доводим счётчик до порога финала по нему.
+    if (
+      Number(state.trailer.wallClockSec || 0) >= TRAILER_VIDEO_DURATION_SEC * 0.92 &&
+      Number(state.trailer.honestWatchedSec || 0) < 82.6
+    ) {
+      state.trailer.honestWatchedSec = 82.6;
+    }
+    state.trailer.prevVkTime = Math.max(
+      Number(state.trailer.prevVkTime || 0),
+      TRAILER_VIDEO_DURATION_SEC - 0.5
+    );
+    handleVkTrailerTimeProgress(TRAILER_VIDEO_DURATION_SEC, TRAILER_VIDEO_DURATION_SEC, true);
+  }
+  state.trailer.foreignVideoDetected = true;
+  try { state.vkPlayer?.pause?.(); } catch { /* ignore */ }
+  return { accepted: false, reason: 'foreign_video' };
+}
+
 function handleVkTrailerTimeProgress(curTime, vkDur = 91.8, isEnded = false) {
   if (!state.trailer.modalOpen && !isEnded) return { accepted: false, reason: 'closed' };
+  if (state.trailer.foreignVideoDetected) return { accepted: false, reason: 'foreign_video' };
+  if (isForeignTrailerDuration(vkDur)) return handleForeignTrailerVideo();
   const dur = Number(vkDur) > 10 ? Number(vkDur) : (Number(state.trailer.vkDuration) || 91.8);
   state.trailer.vkDuration = dur;
-  const t = Math.max(0, Number(curTime) || 0);
+  let t = Math.max(0, Number(curTime) || 0);
+  let ended = Boolean(isEnded);
+  // Время ушло дальше конца нашего ролика — это финал, а не «ещё подождать».
+  if (t > dur + 2) {
+    t = dur;
+    ended = true;
+  }
   state.trailer.vkTime = t;
 
   const prev = Number(state.trailer.prevVkTime || 0);
@@ -9405,7 +9494,7 @@ function handleVkTrailerTimeProgress(curTime, vkDur = 91.8, isEnded = false) {
     !state.trailer.fullWatchRewarded &&
     !state.trailer.fullWatchInFlight &&
     (state.trailer.honestWatchedSec >= unlockThreshold ||
-      (isEnded && state.trailer.honestWatchedSec >= Math.max(80, Math.floor(dur * 0.87))))
+      (ended && state.trailer.honestWatchedSec >= Math.max(80, Math.floor(dur * 0.87))))
   ) {
     grantTrailerFullWatchReward();
   }
@@ -9552,6 +9641,7 @@ function mountVkTrailerPlayer() {
   state.trailer.vkAutoplaySoundBlocked = false;
   state.trailer.userPaused = false;
   state.trailer.wallClockSec = 0;
+  state.trailer.foreignVideoDetected = false;
 
   if (customBar) {
     customBar.removeAttribute('hidden');
@@ -9589,7 +9679,10 @@ function mountVkTrailerPlayer() {
           const v = Number(ev?.volume ?? player.getVolume?.() ?? state.trailer.vkVolume);
           if (Number.isFinite(v)) state.trailer.vkVolume = v;
           const d = Number(ev?.duration ?? player.getDuration?.() ?? 0);
-          if (d > 0) state.trailer.vkDuration = d;
+          // Принимаем только длительность, похожую на наш трейлер: длительность
+          // чужого ролика автоплея VK нельзя записывать в vkDuration, иначе
+          // порог «досмотра до конца» улетает за пределы нашего видео.
+          if (d >= 10 && !isForeignTrailerDuration(d)) state.trailer.vkDuration = d;
         };
 
         player.on('inited', (ev) => {
@@ -10029,6 +10122,7 @@ function openTrailerModal({ forRescue = false, afterL1ToPack = false } = {}) {
   state.trailer.lastTickWallMs = 0;
   state.trailer.watchedBuckets = {};
   state.trailer.antiSeekRejectedCount = 0;
+  state.trailer.foreignVideoDetected = false;
   state.trailer.base30sInFlight = false;
   state.trailer.base30sRewarded = Boolean(state.profile?.trailerWatchedFull);
   state.trailer.mid60sInFlight = false;
@@ -10972,6 +11066,24 @@ async function triggerMultiSocialShare(platform = 'tg', kind = 'trailer') {
 /* ============================================================================
    ПРИВЯЗКА ВСЕХ СОБЫТИЙ ИНТЕРФЕЙСА
    ============================================================================ */
+// Правила открываются видимыми кнопками «Объяснить» (шлюз и HUD цеха) и из
+// меню-бургера. Пока правила открыты, раунд на паузе: кислород не тает.
+function openRulesModal() {
+  if (state.round?.running) {
+    state.round.pausedForModal = true;
+    scene?.setInteractive(false);
+  }
+  document.getElementById('modal-rules')?.removeAttribute('hidden');
+}
+
+function closeRulesModal() {
+  document.getElementById('modal-rules')?.setAttribute('hidden', '');
+  state.round.pausedForModal = false;
+  if (state.activeScreen === 'workshop' && state.round?.running) {
+    scene?.setInteractive(true);
+  }
+}
+
 function bindUIEvents() {
   document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -10986,13 +11098,19 @@ function bindUIEvents() {
 
   document.getElementById('btn-burger-rules')?.addEventListener('click', () => {
     closeBurgerDrawer();
-    document.getElementById('modal-rules')?.removeAttribute('hidden');
+    openRulesModal();
+  });
+  document.getElementById('btn-gate-explain')?.addEventListener('click', () => {
+    openRulesModal();
+  });
+  document.getElementById('btn-hud-explain')?.addEventListener('click', () => {
+    openRulesModal();
   });
   document.getElementById('btn-close-rules')?.addEventListener('click', () => {
-    document.getElementById('modal-rules')?.setAttribute('hidden', '');
+    closeRulesModal();
   });
   document.getElementById('btn-rules-ok')?.addEventListener('click', () => {
-    document.getElementById('modal-rules')?.setAttribute('hidden', '');
+    closeRulesModal();
   });
   document.getElementById('btn-burger-share')?.addEventListener('click', () => {
     closeBurgerDrawer();
@@ -12173,10 +12291,15 @@ function bindUIEvents() {
   document.getElementById('btn-trailer-to-pack')?.addEventListener('click', () => {
     if (state.trailer.introLocked && !state.trailer.fullWatchRewarded) return;
     if (state.trailer.forRescue) {
-      if (state.trailer.fullWatchRewarded) {
-        closeTrailerModal();
-      } else {
+      if (state.trailer.fullWatchRewarded || state.trailer.unlocked40) {
+        // Досмотр засчитан: забираем +3 ❤️ И сразу возвращаем 3 удара в HUD
+        // (раньше здесь был просто closeTrailerModal — жизни приходили, а
+        // удары оставались ✕✕✕ до перехода на другой экран).
         claimTrailerFifthLife();
+      } else {
+        // «Пропустить» без приза: кнопка не должна молча умирать — выходим
+        // из трейлера обратно к подсказке спасения, как обычный пропуск.
+        closeTrailerModal();
       }
       return;
     }

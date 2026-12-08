@@ -48,7 +48,7 @@
   }
   </script>
 
-  <link rel="modulepreload" href="./src/main.js?v=2027" />
+  <link rel="modulepreload" href="./src/main.js?v=2028" />
   <link rel="modulepreload" href="./src/backend.js" />
   <link rel="modulepreload" href="./src/env.js" />
   <link rel="modulepreload" href="./vendor/supabase.esm.js" />
@@ -199,6 +199,9 @@
         <button type="button" class="btn-secondary btn-gate-mute" id="btn-enter-mute">
           <span id="btn-enter-mute-label">🔇 Без звука (вибро / радар)</span>
         </button>
+        <button type="button" class="btn-ghost btn-gate-explain" id="btn-gate-explain" title="Правила игры и призы">
+          ❓ Объяснить
+        </button>
       </div>
 
       <!-- Дополнительные инструменты скрыты на входе -->
@@ -338,6 +341,7 @@
       </div>
       <span class="hud-slim-o2"><strong id="air-seconds">30.0</strong> <small>O₂</small></span>
       <button type="button" class="hud-slim-sound-btn" id="btn-hud-sound" aria-label="Переключить звук" title="Звук / Вибро-радар">🔊</button>
+      <button type="button" class="hud-slim-menu-btn" id="btn-hud-explain" aria-label="Объяснить правила" title="Объяснить: правила и призы">?</button>
       <button type="button" class="hud-slim-menu-btn" id="btn-hud-menu" aria-label="Меню цеха" title="Меню: пригласить друга, билеты, рейтинг">☰</button>
       <div class="hud-slim-airbar"><div class="air-bar-fill" id="air-bar-fill"></div></div>
     </div>
@@ -1757,6 +1761,6 @@
   <!-- Toast уведомления -->
   <div class="toast" id="toast" hidden></div>
 
-  <script type="module" src="./src/main.js?v=2027"></script>
+  <script type="module" src="./src/main.js?v=2028"></script>
 </body>
 </html>

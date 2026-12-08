@@ -150,16 +150,15 @@ function decodeLegacyBase64Url(b64) {
 }
 
 function resolveShareBaseUrl() {
+  // База ВСЕГДА без завершающего слэша: вызывающие сами добавляют '/?...' или '?&...',
+  // иначе получались ссылки вида https://bochka.quest//?trailer=1 (двойной слэш).
   if (typeof window !== 'undefined') {
     const loc = window.location;
-    if (loc.hostname === 'localhost' || loc.hostname === '127.0.0.1') {
-      return `${loc.origin}${loc.pathname}`;
-    }
     if (loc.protocol.startsWith('http') && loc.hostname) {
-      return `${loc.origin}${loc.pathname}`;
+      return `${loc.origin}${loc.pathname}`.replace(/\/+$/, '');
     }
   }
-  return `${ENV.publicUrl.replace(/\/+$/, '')}/`;
+  return ENV.publicUrl.replace(/\/+$/, '');
 }
 
 /**
